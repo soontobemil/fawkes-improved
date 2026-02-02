@@ -370,11 +370,11 @@ class DifferentiableAntiDetection:
         # 2. High-frequency content check
         # Use Laplacian as proxy for high-frequency content
         laplacian_kernel = tf.constant([
-            [[0., 1., 0.],
-             [1., -4., 1.],
-             [0., 1., 0.]]
+            [0., 1., 0.],
+            [1., -4., 1.],
+            [0., 1., 0.]
         ], dtype=tf.float32)
-        laplacian_kernel = tf.expand_dims(tf.expand_dims(laplacian_kernel, -1), -1)
+        laplacian_kernel = tf.reshape(laplacian_kernel, [3, 3, 1, 1])
 
         # Apply to grayscale
         gray = tf.reduce_mean(img_norm, axis=-1, keepdims=True)

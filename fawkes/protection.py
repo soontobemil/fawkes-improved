@@ -78,9 +78,10 @@ class Fawkes(object):
         elif mode == 'platform':
             # Platform-robust mode: designed to bypass Hinge/Match Group detection
             # Includes hash manipulation, JPEG robustness, and EoT
+            # Optimized: 100 iterations is sufficient for hash bypass + embedding perturbation
             th = 0.015
-            max_step = 200
-            lr = 15
+            max_step = 100
+            lr = 20
             extractors = ["extractor_0", "extractor_2"]
             # Note: hash_weight, jpeg_quality, eot_samples are set via CLI or defaults
 
@@ -100,7 +101,8 @@ class Fawkes(object):
                        save_last_on_failed=True, hash_weight=0.0, min_hash_distance=10.0,
                        jpeg_quality=0, eot_samples=0, lpips_weight=0.0,
                        anti_detection='none', anti_detection_weight=0.0,
-                       randomize_metadata=False, strip_metadata=False, metadata_phone_type='random'):
+                       randomize_metadata=False, strip_metadata=False, metadata_phone_type='random',
+                       output_dir=None):
 
         current_param = "-".join([str(x) for x in [self.th, sd, self.lr, self.max_step, batch_size, format,
                                                    separate_target, debug, hash_weight, min_hash_distance,
@@ -150,6 +152,7 @@ class Fawkes(object):
                                                   anti_detection=anti_detection,
                                                   anti_detection_weight=anti_detection_weight,
                                                   )
+        # Process all faces at once (original working approach)
         protected_images = generate_cloak_images(self.protector, original_images)
         faces.cloaked_cropped_faces = protected_images
 
@@ -164,30 +167,46 @@ class Fawkes(object):
 
         for i in range(len(final_images)):
             if i in images_without_face:
+                print(f"Skipping image {i} - no face detected")
                 continue
             p_img = final_images[i]
+
+            # Apply anti-detection artifacts if enabled
+            if anti_detection != 'none':
+                print("Applying anti-AI detection artifacts...")
+                from fawkes.anti_detection import AntiAIDetection
+                detector = AntiAIDetection(strength=anti_detection)
+                img_tensor = tf.expand_dims(tf.constant(p_img, dtype=tf.float32), 0)
+                img_tensor = detector.apply_all(img_tensor)
+                p_img = img_tensor.numpy()[0]
+
             path = image_paths[i]
-            file_name = "{}_cloaked.{}".format(".".join(path.split(".")[:-1]), format)
+
+            # Determine output path
+            base_name = os.path.basename(path)
+            name_without_ext = ".".join(base_name.split(".")[:-1])
+            output_filename = "{}_cloaked.{}".format(name_without_ext, format)
+
+            if output_dir:
+                file_name = os.path.join(output_dir, output_filename)
+            else:
+                file_name = "{}_cloaked.{}".format(".".join(path.split(".")[:-1]), format)
+
             dump_image(p_img, file_name, format=format)
+            print(f"SAVED: {file_name}")
 
             # Handle metadata options
             if metadata_manipulator is not None:
                 try:
                     if strip_metadata:
-                        # Strip all metadata (like social media download)
                         metadata_manipulator.strip_exif(file_name)
-                        if debug:
-                            print(f"Metadata stripped for {file_name}")
                     elif randomize_metadata:
-                        # Randomize metadata to look like camera photo
                         phone_type = metadata_phone_type if metadata_phone_type != 'random' else None
                         metadata_manipulator.randomize_metadata(file_name, phone_type=phone_type)
-                        if debug:
-                            print(f"Metadata randomized for {file_name}")
                 except Exception as e:
                     print(f"Warning: Could not modify metadata for {file_name}: {e}")
 
-        print("Done!")
+        print("\n=== All images processed! ===")
         return 1
 
 
@@ -204,6 +223,8 @@ def main(*argv):
     parser = argparse.ArgumentParser()
     parser.add_argument('--directory', '-d', type=str,
                         help='the directory that contains images to run protection', default='imgs/')
+    parser.add_argument('--output-dir', '-o', type=str,
+                        help='output directory for protected images (default: same as input)', default=None)
     parser.add_argument('--gpu', '-g', type=str,
                         help='the GPU id when using GPU for optimization', default='0')
     parser.add_argument('--mode', '-m', type=str,
@@ -293,8 +314,8 @@ def main(*argv):
             jpeg_quality = 75
             print("Platform mode: enabling JPEG robustness (quality=75)")
         if eot_samples == 0:
-            eot_samples = 4
-            print("Platform mode: enabling EoT (samples=4)")
+            eot_samples = 2
+            print("Platform mode: enabling EoT (samples=2)")
         if lpips_weight == 0.0:
             lpips_weight = 0.5
             print("Platform mode: enabling LPIPS (weight=0.5)")
@@ -320,7 +341,8 @@ def main(*argv):
                              lpips_weight=lpips_weight,
                              anti_detection=anti_detection, anti_detection_weight=anti_detection_weight,
                              randomize_metadata=randomize_metadata, strip_metadata=strip_metadata,
-                             metadata_phone_type=metadata_phone_type)
+                             metadata_phone_type=metadata_phone_type,
+                             output_dir=args.output_dir)
 
 
 if __name__ == '__main__':

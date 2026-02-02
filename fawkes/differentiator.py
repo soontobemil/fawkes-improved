@@ -142,7 +142,10 @@ class FawkesMaskGeneration:
 
     def calc_dissim(self, source_raw, source_mod_raw):
         msssim_split = tf.image.ssim(source_raw, source_mod_raw, max_val=255.0)
-        dist_raw = (1.0 - tf.stack(msssim_split)) / 2.0
+        # Ensure result is at least 1D (handle batch_size=1 case)
+        if len(msssim_split.shape) == 0:
+            msssim_split = tf.expand_dims(msssim_split, 0)
+        dist_raw = (1.0 - msssim_split) / 2.0
         dist = tf.maximum(dist_raw - self.l_threshold, 0.0)
         dist_raw_avg = tf.reduce_mean(dist_raw)
         dist_sum = tf.reduce_sum(dist)
@@ -275,14 +278,14 @@ class FawkesMaskGeneration:
             )
 
             total_loss += loss
-            total_feature_loss += tf.reduce_mean(feat_loss)
+            total_feature_loss += feat_loss  # Keep batch dimension
             total_input_dist += input_dist
             total_hash_dist += hash_dist
             all_dist_raw.append(dist_raw)
 
         n = float(self.eot_samples)
         avg_loss = total_loss / n
-        avg_feature_loss = total_feature_loss / n
+        avg_feature_loss = total_feature_loss / n  # Still per-sample
         avg_input_dist = total_input_dist / n
         avg_hash_dist = total_hash_dist / n
 
@@ -390,7 +393,8 @@ class FawkesMaskGeneration:
                 optimizer.apply_gradients(zip(grad, [self.modifier]))
 
             if self.it == 1:
-                self.modifier = tf.Variable(self.modifier - tf.sign(grad[0]) * 0.01, dtype=tf.float32)
+                # Use assign to modify in-place (Keras 3 compatibility)
+                self.modifier.assign(self.modifier - tf.sign(grad[0]) * 0.01)
 
             for e, (input_dist, feature_d, mod_img) in enumerate(zip(dist_raw, internal_dist, aimg_input)):
                 if e >= nb_imgs:

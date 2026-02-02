@@ -200,7 +200,7 @@ class Faces(object):
             self.cropped_faces = preprocess(self.cropped_faces, PREPROCESS)
 
         self.cloaked_cropped_faces = None
-        self.cloaked_faces = np.copy(self.org_faces)
+        self.cloaked_faces = [np.copy(f) for f in self.org_faces]
 
     def get_faces(self):
         return self.cropped_faces
@@ -209,7 +209,7 @@ class Faces(object):
         if self.no_align:
             return np.clip(protected_images, 0.0, 255.0), self.images_without_face
 
-        self.cloaked_faces = np.copy(self.org_faces)
+        self.cloaked_faces = [np.copy(f) for f in self.org_faces]
 
         for i in range(len(self.cropped_faces)):
             cur_protected = protected_images[i]

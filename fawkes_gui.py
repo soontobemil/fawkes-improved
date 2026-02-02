@@ -85,6 +85,7 @@ class FawkesGUI:
 
         # Variables
         self.input_path = tk.StringVar()
+        self.output_path = tk.StringVar()
         self.is_folder = tk.BooleanVar(value=True)
         self.mode = tk.StringVar(value="platform")
         self.output_format = tk.StringVar(value="png")
@@ -155,6 +156,25 @@ class FawkesGUI:
         # File count label
         self.file_count_var = tk.StringVar(value="No files selected")
         ttk.Label(main_frame, textvariable=self.file_count_var,
+                 foreground="gray").grid(row=row, column=0, columnspan=3, sticky="w")
+        row += 1
+
+        # Output folder selection
+        ttk.Label(main_frame, text="Output Folder:",
+                 font=("Helvetica", 11, "bold")).grid(row=row, column=0, sticky="w", pady=(10, 5))
+        row += 1
+
+        out_frame = ttk.Frame(main_frame)
+        out_frame.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(0, 5))
+        out_frame.columnconfigure(0, weight=1)
+
+        self.output_entry = ttk.Entry(out_frame, textvariable=self.output_path, width=50)
+        self.output_entry.grid(row=0, column=0, sticky="ew", padx=(0, 5))
+
+        ttk.Button(out_frame, text="Browse...", command=self._browse_output).grid(row=0, column=1)
+        row += 1
+
+        ttk.Label(main_frame, text="Protected photos will be saved here (required)",
                  foreground="gray").grid(row=row, column=0, columnspan=3, sticky="w")
         row += 1
 
@@ -362,6 +382,13 @@ class FawkesGUI:
                     self._log(f"  ... and {len(files) - 5} more")
                 self.file_count_var.set(f"{len(files)} image(s) selected")
 
+    def _browse_output(self):
+        """Open output directory browser."""
+        directory = filedialog.askdirectory(title="Select output folder for protected images")
+        if directory:
+            self.output_path.set(directory)
+            self._log(f"Output folder: {directory}")
+
     def _count_images_in_folder(self, directory):
         """Count image files in directory."""
         extensions = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.webp'}
@@ -391,10 +418,12 @@ class FawkesGUI:
 
     def _open_output(self):
         """Open output folder in file manager."""
-        if self.selected_files:
-            directory = os.path.dirname(self.selected_files[0])
-        else:
-            directory = self.input_path.get()
+        directory = self.output_path.get()
+        if not directory:
+            if self.selected_files:
+                directory = os.path.dirname(self.selected_files[0])
+            else:
+                directory = self.input_path.get()
 
         if directory and os.path.isdir(directory):
             if sys.platform == "darwin":
@@ -404,7 +433,7 @@ class FawkesGUI:
             else:
                 subprocess.run(["xdg-open", directory])
         else:
-            messagebox.showwarning("Warning", "Please select a valid folder first.")
+            messagebox.showwarning("Warning", "Please select a valid output folder first.")
 
     def _stop_protection(self):
         """Stop the running protection process."""
@@ -442,6 +471,18 @@ class FawkesGUI:
             messagebox.showerror("Error", "No images selected or found.")
             return
 
+        output_dir = self.output_path.get()
+        if not output_dir:
+            messagebox.showerror("Error", "Please select an output folder for protected images.")
+            return
+
+        if not os.path.isdir(output_dir):
+            try:
+                os.makedirs(output_dir)
+            except Exception as e:
+                messagebox.showerror("Error", f"Could not create output folder: {e}")
+                return
+
         self.is_running = True
         self.protect_btn.config(state="disabled")
         self.stop_btn.config(state="normal")
@@ -474,9 +515,12 @@ class FawkesGUI:
             else:
                 work_dir = self.input_path.get()
 
+            output_dir = self.output_path.get()
+
             cmd = [
                 sys.executable, "-m", "fawkes.protection",
                 "-d", work_dir,
+                "--output-dir", output_dir,
                 "-m", mode,
                 "--format", self.output_format.get(),
                 "--anti-detection", self.anti_detection.get(),
@@ -493,14 +537,14 @@ class FawkesGUI:
             self._log(f"\n📋 Command: {' '.join(cmd)}")
             self._log("\n" + "-"*50)
 
+            # Working directory should be parent of fawkes package
             script_dir = os.path.dirname(os.path.abspath(__file__))
-            fawkes_dir = os.path.join(script_dir, "fawkes")
-            if not os.path.exists(fawkes_dir):
-                fawkes_dir = script_dir
+            # fawkes_gui.py is in /Users/.../fawkes/ alongside the fawkes/ package
+            # So script_dir is already the correct working directory
 
             self.process = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, cwd=fawkes_dir
+                text=True, cwd=script_dir
             )
 
             for line in iter(self.process.stdout.readline, ''):
